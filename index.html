@@ -647,6 +647,10 @@ cursor: pointer; padding: 2px 0; text-decoration: underline; flex-shrink: 0;
       <label style="font-family:'DM Mono',monospace;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#8a8578;display:block;margin-bottom:6px">Project Description</label>
       <input id="projectDescInput" placeholder="e.g. Block conversion and refurbishment">
     </div>
+    <div style="margin-bottom:14px">
+      <label style="font-family:'DM Mono',monospace;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#8a8578;display:block;margin-bottom:6px">Team</label>
+      <div id="projectTeamChecks"></div>
+    </div>
     <button class="btn btn-primary" style="width:100%" onclick="saveProjectSettings()">Save</button>
   </div>
 </div>
@@ -1399,6 +1403,8 @@ function matsForTask(taskId) {
 function openProjectSettings() {
   document.getElementById('projectNameInput').value = S.projectName;
   document.getElementById('projectDescInput').value = S.projectDesc;
+  editingProjectId = CURRENT_PROJECT;
+  renderProjectTeamChecks(CURRENT_PROJECT);
   document.getElementById('projectSettingsOverlay').classList.add('open');
   // (no auto-focus: the keyboard only comes up when a box is tapped)
 }
@@ -1418,10 +1424,11 @@ async function saveProjectSettings() {
     S.projects.push({ id, name, description: desc, sortOrder });
     await saveRecord('projects', { id, name, description: desc, sort_order: sortOrder });
     creatingProject = false;
+    await saveProjectTeam(id);
     closeProjectSettings();
     // Ben joins every new project automatically
     const me = S.users[S.currentUser];
-    if (me && me.id) { me.projectIds = [...new Set([...(me.projectIds||[]), id])]; await saveUserRecord(me, S.currentUser); }
+    if (me && me.id && !(me.projectIds||[]).includes(id)) { me.projectIds = [...new Set([...(me.projectIds||[]), id])]; await saveUserRecord(me, S.currentUser); }
     switchProject(id);
     showToast(`Project "${name}" created`);
     return;
@@ -1431,6 +1438,7 @@ async function saveProjectSettings() {
   const p = S.projects.find(x=>x.id===pid);
   if (p) { p.name = name; p.description = desc; }
   await saveRecord('projects', { id: pid, name, description: desc, sort_order: p ? p.sortOrder : 1 });
+  await saveProjectTeam(pid);
   renderHeader();
   closeProjectSettings();
   renderProjectList();
@@ -2710,6 +2718,31 @@ function renderProjectChecks(elId, selectedIds) {
       <span>${p.name}</span>
     </label>`).join('');
 }
+// Team tick boxes on the project edit screen (same data as the project ticks on each team member)
+function renderProjectTeamChecks(pid) {
+  const el = document.getElementById('projectTeamChecks');
+  if (!el) return;
+  el.innerHTML = S.users.map((u, i) => {
+    const on = pid ? (u.projectIds||[]).includes(pid) : i === S.currentUser;
+    return `<label style="display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px;cursor:pointer">
+      <input type="checkbox" value="${i}" ${on?'checked':''} style="width:20px;height:20px;flex-shrink:0;margin:0">
+      <span>${u.name}</span>
+    </label>`;
+  }).join('');
+}
+async function saveProjectTeam(pid) {
+  const picked = new Set([...document.querySelectorAll('#projectTeamChecks input[type=checkbox]:checked')].map(x => Number(x.value)));
+  const kept = [];
+  for (let i = 0; i < S.users.length; i++) {
+    const u = S.users[i];
+    const had = (u.projectIds||[]).includes(pid), want = picked.has(i);
+    if (had === want) continue;
+    if (!want && (u.projectIds||[]).length <= 1) { kept.push(u.name); continue; } // can't leave someone with no project
+    u.projectIds = want ? [...(u.projectIds||[]), pid] : u.projectIds.filter(x => x !== pid);
+    await saveUserRecord(u, i);
+  }
+  if (kept.length) showToast(`${kept.join(', ')} kept on — it's their only project`);
+}
 function readProjectChecks(elId) {
   return [...document.querySelectorAll(`#${elId} input[type=checkbox]:checked`)].map(x => x.value);
 }
@@ -2760,6 +2793,7 @@ function openNewProject() {
   document.getElementById('projectSettingsTitle').textContent = 'New Project';
   document.getElementById('projectNameInput').value = '';
   document.getElementById('projectDescInput').value = '';
+  renderProjectTeamChecks(null);
   document.getElementById('projectSettingsOverlay').classList.add('open');
   // (no auto-focus: the keyboard only comes up when a box is tapped)
 }
@@ -2771,6 +2805,7 @@ function openEditProject(id) {
   document.getElementById('projectSettingsTitle').textContent = 'Edit Project';
   document.getElementById('projectNameInput').value = p.name;
   document.getElementById('projectDescInput').value = p.description || '';
+  renderProjectTeamChecks(editingProjectId);
   document.getElementById('projectSettingsOverlay').classList.add('open');
 }
 
