@@ -3240,8 +3240,17 @@ function matStatusKeys(m) {
   if (k === 'delivered' || k === 'collected') keys.push('delivered');
   return keys.length ? keys : ['pending'];
 }
+// Team members (everyone except admin) only see materials for tasks they are assigned to
+function matIsMine(m) {
+  if (isAdmin()) return true;
+  return (m.assignments||[]).some(a => {
+    const t = S.tasks.find(x => x.id === a.taskId);
+    return t && (t.assignees||[t.assignee??0]).includes(S.currentUser);
+  });
+}
+function myMaterials() { return S.materials.filter(matIsMine); }
 function visibleMaterials() {
-  return S.materials.filter(m => matStatusKeys(m).some(k => matFilters.has(k)));
+  return myMaterials().filter(m => matStatusKeys(m).some(k => matFilters.has(k)));
 }
 
 // ── Suppliers filter (⋮ menu), same as Categories: All, None, then one tick per supplier ──
@@ -3960,6 +3969,7 @@ function renderDiary() {
 
   const upcoming = S.orders
     .filter(o => o.status !== 'cancelled')
+    .filter(o => { const m = S.materials.find(x => x.id === o.matId); return !m || matIsMine(m); })
     .filter(o => o.status === 'delivered' ? showHist : (showOut && o.status === 'ordered'))
     .filter(o => !dq || orderMatchesSearch(o, dq) || taskNamesForMat(o.matId).includes(dq))
     .sort((a,b) => (diaryDate(a)||'').localeCompare(diaryDate(b)||''));
@@ -4173,7 +4183,7 @@ const ORDER_STATUS = {
 function renderOrderCards(q) {
   const rank = { toorder:0, collect:1, onorder:2, delivered:3, collected:3 };
   const sum = list => list.reduce((s,o)=>s+Number(o.qty||0),0);
-  let cards = S.materials.map(m => {
+  let cards = myMaterials().map(m => {
     const os = S.orders.filter(o => o.matId===m.id && o.status!=='cancelled');
     if (m.archived && !os.length) return null;
     const needed = totalQty(m);
@@ -5128,7 +5138,7 @@ function renderBulkMaterialList() {
   const q = (document.getElementById('matSearchBox')?.value || '').trim().toLowerCase();
 
   // Materials with something still to order, narrowed by the supplier box and the Materials categories/search
-  const materials = S.materials.filter(m => {
+  const materials = myMaterials().filter(m => {
     if (m.archived) return false;
     if (supId !== '__all' && !matMatchesSupplier(m, new Set([supId]))) return false;
     if (matCatMode === 'some' && !matCatPicked.has(m.cat || 'General')) return false;
@@ -5272,7 +5282,7 @@ function closeBulkReceive() {
 function renderBulkReceiveList() {
   const supId = document.getElementById('bulkRecvSupplier').value || '__all';
   const orders = S.orders
-    .filter(o => o.status === 'ordered' && S.materials.some(m => m.id === o.matId))
+    .filter(o => o.status === 'ordered' && myMaterials().some(m => m.id === o.matId))
     .filter(o => supId === '__all' ? true : supId === '__none' ? !o.supplierId : o.supplierId === supId)
     .sort((a,b) => (diaryDate(a)||'9999').localeCompare(diaryDate(b)||'9999'));
   // Drop ticks for orders no longer shown
